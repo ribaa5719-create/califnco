@@ -2,8 +2,13 @@
   "name": "califncomobile",
   "version": "1.0.0",
   "main": "expo-router/entry",
+  "workspaces": [
+    "packages/*"
+  ],
   "dependencies": {
+    "@califnco/shared": "1.0.0",
     "@expo/ui": "~58.2.0",
+    "@react-native-async-storage/async-storage": "2.2.0",
     "expo": "~58.1.4",
     "expo-constants": "~58.0.16",
     "expo-device": "~58.0.5",
@@ -11,12 +16,15 @@
     "expo-glass-effect": "~58.0.6",
     "expo-image": "~58.0.19",
     "expo-linking": "~58.0.17",
+    "expo-location": "~58.0.24",
+    "expo-notifications": "~58.1.12",
     "expo-router": "~58.1.1",
     "expo-splash-screen": "~58.0.15",
     "expo-status-bar": "~58.0.6",
     "expo-symbols": "~58.0.5",
     "expo-system-ui": "~58.0.7",
     "expo-web-browser": "~58.1.0",
+    "firebase": "13.5.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.2",
@@ -28,7 +36,12 @@
     "react-native-worklets": "0.13.3"
   },
   "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
     "@types/react": "~19.3.0",
+    "eslint": "^9.0.0",
+    "eslint-config-expo": "~58.0.4",
+    "firebase-admin": "^14.7.0",
+    "tsx": "^4.23.16",
     "typescript": "~6.0.3"
   },
   "scripts": {
@@ -37,7 +50,16 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "lint": "expo lint"
+    "lint": "expo lint",
+    "seed:products": "node --env-file=.env --import tsx scripts/seed-products.ts",
+    "seed:product-images": "node --env-file=.env --import tsx scripts/seed-products.ts --images-only",
+    "verify:product-images": "node --env-file=.env --import tsx scripts/verify-product-images.ts",
+    "admin:grant": "node --env-file=.env --import tsx scripts/grant-admin-claim.ts",
+    "test": "node --import tsx --test src/utils/product-filter.test.ts src/utils/cart-calculations.test.ts src/services/payments/api.test.ts src/services/payments/browser-flow.test.ts",
+    "test:firestore-rules": "npx --yes firebase-tools@14.27.0 emulators:exec --only firestore --project demo-califnco-rules \"node --test scripts/firestore-rules.test.mjs\"",
+    "test:auth-registration": "npx --yes firebase-tools@14.27.0 emulators:exec --only auth,firestore --project demo-califnco-rules \"node --import tsx --test scripts/auth-registration.test.mjs\"",
+    "test:functions-emulator": "npm --prefix functions run build && npx --yes firebase-tools@14.27.0 emulators:exec --only auth,firestore,functions --project demo-califnco-rules \"node --test scripts/functions-emulator.test.mjs\"",
+    "test:vercel-payments": "npx --yes firebase-tools@14.27.0 emulators:exec --only auth,firestore --project demo-califnco-rules \"node --import tsx --test scripts/vercel-payments.test.mjs\""
   },
   "private": true
 }

@@ -1,0 +1,438 @@
+{
+  "name": "Califnco - Publish Approved Instagram Posts",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 9,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "d7903cc8-ef88-4f15-a33a-dd4a59471924",
+      "name": "Check approved post schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 260]
+    },
+    {
+      "parameters": {},
+      "id": "ef4c91da-16f2-4c0d-aeee-d5b17d17de48",
+      "name": "Run publication dry-run manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [240, 460]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Content",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "487fab7c-8e06-492d-baa5-3bfe7608421e",
+      "name": "Read rows for manual dry-run",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [460, 460],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const now = Date.now();\nconst candidates = $input.all().filter(({ json }) => {\n  if (json.content_status !== 'approved' || !json.scheduled_at || !json.image_url || !json.caption || !json.post_id) return false;\n  const scheduled = Date.parse(String(json.scheduled_at));\n  return Number.isFinite(scheduled) && scheduled <= now && String(json.image_url).startsWith('https://');\n});\nreturn [{ json: { mode: 'manual-dry-run', published: false, checkedRows: $input.all().length, eligibleRows: candidates.length, eligiblePostIds: candidates.map(({ json }) => String(json.post_id)), message: 'Dry run only. No Instagram API request was made.' } }];"
+      },
+      "id": "7ed7b257-3be9-46d8-9d8b-7394cb7e1b4d",
+      "name": "Preview eligible posts without publishing",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 460]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Content",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "f79c7aed-d109-426f-80a6-b8a45cf18411",
+      "name": "Read approved content",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [460, 260],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const now = Date.now();\nreturn $input.all().filter(({ json }) => {\n  if (json.content_status !== 'approved' || !json.scheduled_at || !json.image_url || !json.caption || !json.post_id) return false;\n  const scheduled = Date.parse(String(json.scheduled_at));\n  return Number.isFinite(scheduled) && scheduled <= now && String(json.image_url).startsWith('https://');\n});"
+      },
+      "id": "6d8b2180-c211-427e-b6e5-2d169340c791",
+      "name": "Select due approved posts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 260]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/{{$env.META_GRAPH_API_VERSION}}/{{$env.META_IG_USER_ID}}/media",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "image_url",
+              "value": "={{$('Select due approved posts').item.json.image_url}}"
+            },
+            {
+              "name": "caption",
+              "value": "={{[$('Select due approved posts').item.json.caption, $('Select due approved posts').item.json.hashtags, $('Select due approved posts').item.json.cta].filter(Boolean).join('\\n\\n')}}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "7183ce57-c4cf-4da9-bdf3-381af801f7fc",
+      "name": "Create Instagram media container",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [900, 260],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_META_CREDENTIAL_ID",
+          "name": "Meta Graph API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "if (typeof $json.id !== 'string' || !$json.id) throw new Error('Meta did not return a media container ID.');\nconst source = $('Select due approved posts').item.json;\nreturn { json: { ...source, creation_id: $json.id } };"
+      },
+      "id": "12d9bf13-c7c4-4a16-88e8-c24cb943c1ba",
+      "name": "Validate media container",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 260]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Content",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "post_id": "={{$json.post_id}}",
+            "content_status": "publishing",
+            "instagram_creation_id": "={{$json.creation_id}}"
+          },
+          "matchingColumns": ["post_id"],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "6329ec8b-f59a-4055-8905-e5fcf4f4f141",
+      "name": "Save media container ID",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1340, 260],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "amount": 10,
+        "unit": "seconds"
+      },
+      "id": "e81ceaca-ae61-453c-ac9f-b3ab5c13421f",
+      "name": "Wait for media processing",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1560, 260],
+      "webhookId": "43cf385f-52e6-40ba-9e58-66e801ce4871"
+    },
+    {
+      "parameters": {
+        "url": "=https://graph.facebook.com/{{$env.META_GRAPH_API_VERSION}}/{{$('Validate media container').item.json.creation_id}}?fields=status_code",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "httpHeaderAuth",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "1ca7fdc9-84bb-4a4b-8c48-6b3cd7ec7fee",
+      "name": "Check media readiness",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1780, 260],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_META_CREDENTIAL_ID",
+          "name": "Meta Graph API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const source = $('Validate media container').item.json;\nif ($json.status_code !== 'FINISHED') {\n  throw new Error(`Instagram media container is not ready (status: ${String($json.status_code || 'unknown')}). Review the execution and retry after processing completes.`);\n}\nreturn { json: source };"
+      },
+      "id": "ebcf7c58-46d3-4fda-8a5e-e2c34204326f",
+      "name": "Require finished container",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2000, 260]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const source = $('Select due approved posts').item.json;\nreturn { json: { post_id: source.post_id, content_status: 'publishing', instagram_creation_id: '', last_error: '' } };"
+      },
+      "id": "df7f12f8-474e-4104-9c2c-dd18733ccb8c",
+      "name": "Mark post as publishing",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [900, 420]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Content",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "post_id": "={{$json.post_id}}",
+            "content_status": "={{$json.content_status}}",
+            "instagram_creation_id": "={{$json.instagram_creation_id}}",
+            "last_error": "={{$json.last_error}}"
+          },
+          "matchingColumns": ["post_id"],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "7247bd0f-917f-4e29-af98-00c50edf4cf8",
+      "name": "Save publishing lock",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1120, 420],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/{{$env.META_GRAPH_API_VERSION}}/{{$env.META_IG_USER_ID}}/media_publish",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "creation_id",
+              "value": "={{$('Validate media container').item.json.creation_id}}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "5a64c395-3bfe-4fdc-adf0-e5d8e6ab9a99",
+      "name": "Publish approved post",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2220, 260],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_META_CREDENTIAL_ID",
+          "name": "Meta Graph API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "if (typeof $json.id !== 'string' || !$json.id) throw new Error('Meta did not confirm a published media ID.');\nconst source = $('Require finished container').item.json;\nreturn { json: { post_id: source.post_id, content_status: 'published', instagram_media_id: $json.id, published_at: new Date().toISOString(), last_error: '' } };"
+      },
+      "id": "bd598f7c-7606-4d82-bfd2-701fd8f8c13a",
+      "name": "Record confirmed publication",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2440, 260]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Content",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "post_id": "={{$json.post_id}}",
+            "content_status": "={{$json.content_status}}",
+            "instagram_creation_id": "={{$node['Validate media container'].json.creation_id}}",
+            "instagram_media_id": "={{$json.instagram_media_id}}",
+            "published_at": "={{$json.published_at}}",
+            "last_error": "={{$json.last_error}}"
+          },
+          "matchingColumns": ["post_id"],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "d9c84685-1782-4c56-89de-8c62114f44b7",
+      "name": "Save publication status",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [2660, 260],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Check approved post schedule": {
+      "main": [[{ "node": "Read approved content", "type": "main", "index": 0 }]]
+    },
+    "Run publication dry-run manually": {
+      "main": [[{ "node": "Read rows for manual dry-run", "type": "main", "index": 0 }]]
+    },
+    "Read rows for manual dry-run": {
+      "main": [[{ "node": "Preview eligible posts without publishing", "type": "main", "index": 0 }]]
+    },
+    "Read approved content": {
+      "main": [[{ "node": "Select due approved posts", "type": "main", "index": 0 }]]
+    },
+    "Select due approved posts": {
+      "main": [[{ "node": "Mark post as publishing", "type": "main", "index": 0 }]]
+    },
+    "Mark post as publishing": {
+      "main": [[{ "node": "Save publishing lock", "type": "main", "index": 0 }]]
+    },
+    "Save publishing lock": {
+      "main": [[{ "node": "Create Instagram media container", "type": "main", "index": 0 }]]
+    },
+    "Create Instagram media container": {
+      "main": [[{ "node": "Validate media container", "type": "main", "index": 0 }]]
+    },
+    "Validate media container": {
+      "main": [[{ "node": "Save media container ID", "type": "main", "index": 0 }]]
+    },
+    "Save media container ID": {
+      "main": [[{ "node": "Wait for media processing", "type": "main", "index": 0 }]]
+    },
+    "Wait for media processing": {
+      "main": [[{ "node": "Check media readiness", "type": "main", "index": 0 }]]
+    },
+    "Check media readiness": {
+      "main": [[{ "node": "Require finished container", "type": "main", "index": 0 }]]
+    },
+    "Require finished container": {
+      "main": [[{ "node": "Publish approved post", "type": "main", "index": 0 }]]
+    },
+    "Publish approved post": {
+      "main": [[{ "node": "Record confirmed publication", "type": "main", "index": 0 }]]
+    },
+    "Record confirmed publication": {
+      "main": [[{ "node": "Save publication status", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "b7b2398c-82c1-4f3a-8c1f-4e3a9d613c4b"
+}

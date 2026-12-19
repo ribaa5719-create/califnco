@@ -1,0 +1,63 @@
+{
+  "name": "Califnco - Instagram Workflow Error Log",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "e593ea8c-a71b-475b-98b3-2d8d130685fa",
+      "name": "Workflow error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [240, 260]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "ErrorLog",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{new Date().toISOString()}}",
+            "workflow": "={{$json.workflow?.name || 'Califnco Instagram workflow'}}",
+            "execution_id": "={{$json.execution?.id || ''}}",
+            "failed_node": "={{$json.execution?.lastNodeExecuted || ''}}",
+            "message": "={{$json.execution?.error?.message || $json.error?.message || 'Workflow execution failed; inspect n8n execution details.'}}"
+          },
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "075e3859-4a19-4bb3-9bc5-d1cbe981043a",
+      "name": "Append execution error",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [460, 260],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Workflow error": {
+      "main": [[{ "node": "Append execution error", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "43d2be1a-d642-4d87-aef8-365d64270f1b"
+}

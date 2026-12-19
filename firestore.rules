@@ -1,0 +1,162 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.get('role', '') == 'admin';
+    }
+
+    function isApprovedDealer() {
+      return isSignedIn()
+        && request.auth.token.get('role', '') == 'dealer'
+        && request.auth.token.get('dealerApproved', false) == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function hasValidAddressFields(data) {
+      return data.keys().hasOnly([
+          'id',
+          'recipientName',
+          'phoneNumber',
+          'addressLine1',
+          'addressLine2',
+          'locality',
+          'city',
+          'state',
+          'postalCode',
+          'coordinates',
+          'label',
+          'isDefault',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.recipientName is string
+        && data.phoneNumber is string
+        && data.addressLine1 is string
+        && data.locality is string
+        && data.city is string
+        && data.state is string
+        && data.postalCode is string
+        && (!('coordinates' in data)
+          || (data.coordinates.latitude is number && data.coordinates.longitude is number))
+        && (!('isDefault' in data) || data.isDefault is bool);
+    }
+
+    match /products/{productId} {
+      allow get, list: if isAdmin() || resource.data.isActive == true;
+      allow create, update, delete: if false;
+    }
+
+    match /dealerPriceCatalog/{productId} {
+      allow get, list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    match /dealerPrices/{productId} {
+      allow get, list: if isAdmin();
+      allow create, update, delete: if false;
+
+      match /products/{nestedProductId} {
+        allow get, list: if isAdmin()
+          || (isApprovedDealer() && request.auth.uid == productId);
+        allow create, update, delete: if false;
+      }
+    }
+
+    match /users/{userId} {
+      allow get: if isAdmin() || isOwner(userId);
+      allow list: if isAdmin();
+      allow create: if isOwner(userId)
+        && request.resource.data.uid == userId
+        && request.resource.data.role == 'customer'
+        && request.resource.data.requestedRole in ['customer', 'dealer']
+        && ((request.resource.data.requestedRole == 'customer'
+            && request.resource.data.dealerStatus == 'not-requested')
+          || (request.resource.data.requestedRole == 'dealer'
+            && request.resource.data.dealerStatus == 'pending'))
+        && request.resource.data.keys().hasOnly([
+          'uid',
+          'role',
+          'requestedRole',
+          'dealerStatus',
+          'displayName',
+          'email',
+          'phoneNumber',
+          'createdAt',
+          'updatedAt'
+        ]);
+      allow update: if isOwner(userId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'displayName',
+            'phoneNumber',
+            'updatedAt'
+          ])
+          && request.resource.data.role == resource.data.role
+          && request.resource.data.requestedRole == resource.data.requestedRole
+          && request.resource.data.dealerStatus == resource.data.dealerStatus;
+      allow delete: if false;
+
+      match /addresses/{addressId} {
+        allow get, list: if isAdmin() || isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && hasValidAddressFields(request.resource.data)
+          && request.resource.data.id == addressId;
+        allow delete: if isOwner(userId);
+      }
+
+      match /devices/{deviceId} {
+        allow get, list: if isAdmin() || isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && request.resource.data.keys().hasOnly(['token', 'platform', 'updatedAt'])
+          && request.resource.data.token is string
+          && request.resource.data.token.size() > 0
+          && request.resource.data.platform == 'android';
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    match /carts/{userId} {
+      allow get, list: if isAdmin() || isOwner(userId);
+      allow create, update: if isOwner(userId)
+        && request.resource.data.keys().hasOnly(['userId', 'lines', 'updatedAt'])
+        && request.resource.data.userId == userId
+        && request.resource.data.lines is list
+        && request.resource.data.lines.size() <= 50;
+      allow delete: if isAdmin() || isOwner(userId);
+    }
+
+    match /orders/{orderId} {
+      allow get, list: if isAdmin() || (isSignedIn() && resource.data.buyerId == request.auth.uid);
+      allow create, update, delete: if false;
+    }
+
+    match /payments/{paymentId} {
+      allow get, list: if isAdmin() || (isSignedIn() && resource.data.buyerId == request.auth.uid);
+      allow create, update, delete: if false;
+    }
+
+    match /serviceBookings/{bookingId} {
+      allow get, list: if isAdmin()
+        || (isSignedIn() && resource.data.customerId == request.auth.uid);
+      allow create, update, delete: if false;
+    }
+
+    match /notifications/{notificationId} {
+      allow get, list: if isAdmin()
+        || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create, update, delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

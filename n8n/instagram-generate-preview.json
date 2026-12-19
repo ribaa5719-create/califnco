@@ -1,0 +1,225 @@
+{
+  "name": "Califnco - Generate Instagram Preview",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 9,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "7ebf6477-4e16-478d-b084-8e498c8a4e01",
+      "name": "Check schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 260]
+    },
+    {
+      "parameters": {},
+      "id": "8d6dd1d0-13ee-4a04-a759-36cf30ee4375",
+      "name": "Run draft generation manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [240, 460]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Content",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "578028a1-0724-4314-a6c3-53c29d7e4f37",
+      "name": "Read content schedule",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [460, 260],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const now = Date.now();\nreturn $input.all().filter(({ json }) => {\n  if (json.content_status !== 'queued_for_generation' || !json.generate_at) return false;\n  const scheduled = Date.parse(String(json.generate_at));\n  return Number.isFinite(scheduled) && scheduled <= now && Boolean(json.post_id) && Boolean(json.product_name);\n});"
+      },
+      "id": "c1d5e12f-4379-4339-9495-13d864c17438",
+      "name": "Select due drafts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 260]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://generativelanguage.googleapis.com/v1beta/models/{{$env.GEMINI_TEXT_MODEL}}:generateContent",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { contents: [{ parts: [{ text: `Create an original Instagram promotional draft for this water purifier product. Return JSON only with caption, hashtags (array of strings), call_to_action, and image_prompt. Do not invent certifications, health claims, performance guarantees, or discounts. Product: ${$json.product_name}. Details: ${$json.product_description || ''}. Listed price: ${$json.retail_price || 'not supplied'}.` }] }], generationConfig: { responseMimeType: 'application/json' } } }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "fa8b0527-feb9-4c36-9bbb-adff47f4a8fe",
+      "name": "Generate caption and image brief",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [900, 260],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_GEMINI_CREDENTIAL_ID",
+          "name": "Gemini API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const response = $json;\nconst parts = response.candidates?.[0]?.content?.parts ?? [];\nconst text = parts.map((part) => part.text || '').join('').trim();\nif (!text) throw new Error('Gemini returned no draft content.');\nlet draft;\ntry { draft = JSON.parse(text); } catch { throw new Error('Gemini response was not valid JSON.'); }\nconst source = $('Select due drafts').item.json;\nif (typeof draft.caption !== 'string' || !Array.isArray(draft.hashtags) || typeof draft.call_to_action !== 'string' || typeof draft.image_prompt !== 'string') {\n  throw new Error('Gemini response is missing one or more required draft fields.');\n}\nreturn { json: { ...source, draft_caption: draft.caption, draft_hashtags: draft.hashtags.join(' '), draft_cta: draft.call_to_action, draft_image_prompt: draft.image_prompt } };"
+      },
+      "id": "f57c2c55-f548-41b8-8b94-256e25c40c04",
+      "name": "Validate content draft",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 260]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.IMAGE_GENERATION_API_URL}}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { prompt: $json.draft_image_prompt, aspect_ratio: '1:1', output_format: 'png' } }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "b3f140f4-c276-4a1f-99e8-0dcdac055f50",
+      "name": "Generate product image",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1340, 260],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_IMAGE_PROVIDER_CREDENTIAL_ID",
+          "name": "Image Generation API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const response = $json;\nconst source = $('Validate content draft').item.json;\nconst imageUrl = response.image_url || response.data?.[0]?.url || response.images?.[0]?.url;\nif (typeof imageUrl !== 'string' || !imageUrl.startsWith('https://')) {\n  throw new Error('Image provider must return a public HTTPS image_url (or data[0].url).');\n}\nreturn { json: { post_id: source.post_id, content_status: 'pending_review', caption: source.draft_caption, hashtags: source.draft_hashtags, cta: source.draft_cta, visual_prompt: source.draft_image_prompt, image_url: imageUrl, last_error: '' } };"
+      },
+      "id": "e648dbf1-0abf-4eb6-84ef-e54285bbde5c",
+      "name": "Prepare human review",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1560, 260]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Content",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "post_id": "={{$json.post_id}}",
+            "content_status": "={{$json.content_status}}",
+            "caption": "={{$json.caption}}",
+            "hashtags": "={{$json.hashtags}}",
+            "cta": "={{$json.cta}}",
+            "visual_prompt": "={{$json.visual_prompt}}",
+            "image_url": "={{$json.image_url}}",
+            "last_error": "={{$json.last_error}}"
+          },
+          "matchingColumns": ["post_id"],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "588f90ba-a5cb-4027-a204-9e333fe8b865",
+      "name": "Save draft for approval",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1780, 260],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Check schedule": {
+      "main": [[{ "node": "Read content schedule", "type": "main", "index": 0 }]]
+    },
+    "Run draft generation manually": {
+      "main": [[{ "node": "Read content schedule", "type": "main", "index": 0 }]]
+    },
+    "Read content schedule": {
+      "main": [[{ "node": "Select due drafts", "type": "main", "index": 0 }]]
+    },
+    "Select due drafts": {
+      "main": [[{ "node": "Generate caption and image brief", "type": "main", "index": 0 }]]
+    },
+    "Generate caption and image brief": {
+      "main": [[{ "node": "Validate content draft", "type": "main", "index": 0 }]]
+    },
+    "Validate content draft": {
+      "main": [[{ "node": "Generate product image", "type": "main", "index": 0 }]]
+    },
+    "Generate product image": {
+      "main": [[{ "node": "Prepare human review", "type": "main", "index": 0 }]]
+    },
+    "Prepare human review": {
+      "main": [[{ "node": "Save draft for approval", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "7d6a8300-9c2a-41c4-8e86-913789c21a7a"
+}
